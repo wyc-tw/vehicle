@@ -92,7 +92,7 @@ dialog::backdrop{background:#0a192873;backdrop-filter:blur(3px)}
 
 <dialog id="dRec"><form method="dialog" id="fRec"><h3 id="tRec" tabindex="-1" autofocus>新增紀錄</h3><input type="hidden" name="ID">
 <div class="row"><label>日期<input type="date" name="日期" required></label><label>類別<select name="類別" id="cat"></select></label></div>
-<label>項目<input name="項目" required placeholder="例如：機油、煞車來令片、加油"></label>
+<label id="lItem">項目<input name="項目" required placeholder="例如：機油、煞車來令片、加油"></label>
 <div class="row"><label>里程 (km)<input type="number" inputmode="numeric" name="里程"></label><label>費用 (元)<input type="number" inputmode="decimal" name="費用"></label></div>
 <div class="row" id="lLit"><label>加油量 (公升)<input type="number" step="0.01" inputmode="decimal" name="公升"></label><label>是否加滿<select name="加滿"><option>是</option><option>否</option></select></label></div>
 <label>備註<textarea name="備註" rows="2"></textarea></label>
@@ -110,7 +110,7 @@ dialog::backdrop{background:#0a192873;backdrop-filter:blur(3px)}
 
 <script>
 const $ = s => document.querySelector(s);
-const CATS = ['保養','維修','ETC','停車費','保險','稅金','加油'];
+const CATS = ['加油','停車費','ETC','保養','維修','稅金','保險'];
 const n$ = x => Number(x || 0).toLocaleString('zh-TW');
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let cfg = JSON.parse(localStorage.getItem('vehicle-cfg') || '{}'), V = [], R = [], cur = localStorage.getItem('vehicle-cur') || '', tab = 'log';
@@ -219,7 +219,7 @@ function stats(v) {
 
 function openRec(r) {
   const f = $('#fRec'), e = !!r;
-  r = r || { 日期: new Date().toLocaleDateString('sv'), 類別: '保養', 里程: vehicle()?.目前里程 || '' };
+  r = r || { 日期: new Date().toLocaleDateString('sv'), 類別: '加油', 里程: vehicle()?.目前里程 || '' };
   $('#cat').innerHTML = [...CATS, ...(r.類別 && !CATS.includes(r.類別) ? [r.類別] : [])].map(c => `<option>${esc(c)}</option>`).join('');
   r = { ...r, 加滿: r.加滿 || '是' };
   fill(f, r);
@@ -229,7 +229,12 @@ function openRec(r) {
   $('#dRec').showModal();
   if (document.activeElement && document.activeElement.matches('input,select,textarea')) document.activeElement.blur();
 }
-const lit = () => $('#lLit').style.display = $('#cat').value === '加油' ? '' : 'none';
+const lit = () => {
+  const fuel = $('#cat').value === '加油';
+  $('#lLit').style.display = fuel ? '' : 'none';
+  $('#lItem').style.display = fuel ? 'none' : '';
+  $('#fRec [name=項目]').required = !fuel; // 隱藏的欄位不能設為必填，否則無法送出
+};
 
 // 事件
 $('#cat').innerHTML = CATS.map(c => `<option>${c}</option>`).join('');
@@ -250,7 +255,7 @@ $('#fCfg').onsubmit = () => { cfg = Object.fromEntries(new FormData($('#fCfg')))
 $('#fRec').onsubmit = guard(async e => {
   e.preventDefault();
   const rec = Object.fromEntries(new FormData($('#fRec')));
-  if (rec.類別 !== '加油') { rec.公升 = ''; rec.加滿 = ''; }
+  if (rec.類別 !== '加油') { rec.公升 = ''; rec.加滿 = ''; } else rec.項目 = '加油';
   await api('saveRecord', { v: cur, rec });
   $('#dRec').close(); toast('已儲存'); await loadAll();
 });
