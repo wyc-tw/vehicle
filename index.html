@@ -185,15 +185,25 @@ const fuelInfo = r => {
   const g = FS[r.ID];
   return t + (g ? ' · ' + g.econ.toFixed(2) + ' km/L' : r.加滿 === '否' ? ' · 未加滿' : '');
 };
+// 近期油耗：最新一筆加油的（里程 − 上一筆加油里程）÷ 這次加油公升數
+function recentFuel() {
+  const f = R.filter(r => r.類別 === '加油' && Number(r.里程) > 0)
+    .sort((a, b) => a.里程 - b.里程 || String(a.日期).localeCompare(String(b.日期)));
+  if (f.length < 2) return null;
+  const a = f.at(-1), b = f.at(-2), km = a.里程 - b.里程, L = Number(a.公升);
+  return km > 0 && L > 0 ? { econ: km / L, km, L, 日期: a.日期 } : null;
+}
 function fuelBox() {
   const { list, f } = fuelCalc();
   if (!f.length) return '';
-  if (!list.length) return '<div class="box"><h3>油耗</h3><div class="mute">需要至少兩筆「加滿」的加油紀錄（都要填里程與公升），才能算出油耗。</div></div>';
+  const rc = recentFuel();
+  const rl = rc ? `<div>近期油耗：<b>${rc.econ.toFixed(2)} km/L</b> <span class="mute">（${esc(rc.日期)}：${n$(rc.km)} km ÷ ${rc.L} L）</span></div>` : '<div>近期油耗：<span class="mute">— 最近兩筆加油都要有里程，且最新一筆要有公升</span></div>';
+  if (!list.length) return '<div class="box"><h3>油耗</h3>' + rl + '<div class="mute">需要至少兩筆「加滿」的加油紀錄（都要填里程與公升），才能算出平均油耗。</div></div>';
   const km = list.reduce((a, x) => a + x.km, 0), L = list.reduce((a, x) => a + x.L, 0), C = list.reduce((a, x) => a + x.cost, 0);
   const es = list.map(x => x.econ), mx = Math.max(...es);
   const tc = f.reduce((a, x) => a + (Number(x.費用) || 0), 0), tl = f.reduce((a, x) => a + Number(x.公升), 0);
   const recent = list.slice(-8).map(x => `<div class="bar"><span>${esc(String(x.日期).slice(5))}</span><i style="width:${x.econ / mx * 60}%"></i><span>${x.econ.toFixed(1)}</span></div>`).join('');
-  return `<div class="box"><h3>油耗</h3><div>平均油耗：<b>${(km / L).toFixed(2)} km/L</b>（${(100 * L / km).toFixed(1)} L/100km）</div><div>最近一次：${es.at(-1).toFixed(2)} km/L</div><div>最佳 ${Math.max(...es).toFixed(2)}　最差 ${Math.min(...es).toFixed(2)} km/L</div><div>油資每公里：$${(C / km).toFixed(2)}</div><div>平均油價：$${tl ? (tc / tl).toFixed(1) : '—'}/L</div><h3 style="margin-top:14px">近期油耗（km/L）</h3>${recent}<div class="mute" style="margin-top:8px">以「加滿法」計算，共 ${list.length} 段。</div></div>`;
+  return `<div class="box"><h3>油耗</h3><div>平均油耗：<b>${(km / L).toFixed(2)} km/L</b>（${(100 * L / km).toFixed(1)} L/100km）</div>${rl}<div>最佳 ${Math.max(...es).toFixed(2)}　最差 ${Math.min(...es).toFixed(2)} km/L</div><div>油資每公里：$${(C / km).toFixed(2)}</div><div>平均油價：$${tl ? (tc / tl).toFixed(1) : '—'}/L</div><h3 style="margin-top:14px">各段油耗（加滿法，km/L）</h3>${recent}<div class="mute" style="margin-top:8px">以「加滿法」計算，共 ${list.length} 段。</div></div>`;
 }
 function bars(o) {
   const m = Math.max(...Object.values(o), 1);
