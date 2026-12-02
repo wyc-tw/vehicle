@@ -61,6 +61,7 @@ label input,label select,label textarea{margin-top:5px;font-weight:400;color:var
 .bar{display:flex;align-items:center;gap:10px;margin:8px 0;font-size:14px}
 .bar span:first-child{width:56px;flex:none;color:var(--mute)}
 .bar i{display:block;height:12px;background:linear-gradient(90deg,var(--ac),var(--ac2));border-radius:6px}
+.mute{color:var(--mute);font-size:14px}
 .empty{text-align:center;color:var(--mute);padding:40px 16px;border:2px dashed var(--line);border-radius:16px;margin-top:6px}
 dialog{border:0;border-radius:22px;padding:20px;width:min(94vw,460px);max-height:92vh;background:var(--card);color:var(--ink);box-shadow:0 20px 50px #0004}
 dialog h3{margin:0 0 4px;font-size:19px}
@@ -93,7 +94,7 @@ dialog::backdrop{background:#0a192873;backdrop-filter:blur(3px)}
 <div class="row"><label>日期<input type="date" name="日期" required></label><label>類別<select name="類別" id="cat"></select></label></div>
 <label>項目<input name="項目" required placeholder="例如：機油、煞車來令片、加油"></label>
 <div class="row"><label>里程 (km)<input type="number" inputmode="numeric" name="里程"></label><label>費用 (元)<input type="number" inputmode="decimal" name="費用"></label></div>
-<label id="lLit">公升（加油）<input type="number" step="0.01" inputmode="decimal" name="公升"></label>
+<div class="row" id="lLit"><label>加油量 (公升)<input type="number" step="0.01" inputmode="decimal" name="公升"></label><label>是否加滿<select name="加滿"><option>是</option><option>否</option></select></label></div>
 <label>備註<textarea name="備註" rows="2"></textarea></label>
 <div class="acts"><button type="button" class="btn del" id="delRec">刪除</button><button type="button" class="btn ghost" data-close>取消</button><button class="btn">儲存</button></div></form></dialog>
 
@@ -145,13 +146,14 @@ function dueList() {
 }
 
 function render() {
+  FS = fuelCalc().seg;
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.t === tab));
   $('#fab').style.display = tab === 'log' && cur ? '' : 'none';
   const v = $('#view');
   if (!V.length) { v.innerHTML = '<div class="empty">還沒有車輛，點上方「新增車輛」開始記錄。</div>'; return; }
   if (tab === 'log') {
     v.innerHTML = dueList().map(x => `<div class="due">⚠ ${esc(x)}</div>`).join('') +
-      (R.length ? R.map(r => `<div class="rec" data-id="${esc(r.ID)}"><div><span class="tag" data-c="${esc(r.類別)}">${esc(r.類別)}</span>${esc(r.項目)}<small>${esc(r.日期)}${r.里程 ? ' · ' + n$(r.里程) + ' km' : ''}</small>${r.備註 ? `<small>${esc(r.備註)}</small>` : ''}</div><div class="cost">$${n$(r.費用)}</div></div>`).join('') : '<div class="empty">這台車還沒有紀錄，點右下角「+」新增。</div>');
+      (R.length ? R.map(r => `<div class="rec" data-id="${esc(r.ID)}"><div><span class="tag" data-c="${esc(r.類別)}">${esc(r.類別)}</span>${esc(r.項目)}<small>${esc(r.日期)}${r.里程 ? ' · ' + n$(r.里程) + ' km' : ''}${fuelInfo(r)}</small>${r.備註 ? `<small>${esc(r.備註)}</small>` : ''}</div><div class="cost">$${n$(r.費用)}</div></div>`).join('') : '<div class="empty">這台車還沒有紀錄，點右下角「+」新增。</div>');
   } else if (tab === 'stat') stats(v);
   else {
     const c = vehicle();
@@ -159,6 +161,40 @@ function render() {
   }
 }
 
+let FS = {};
+// 加滿法：兩次「加滿」之間的里程 ÷ 期間加入的總油量（含中間未加滿的紀錄）
+function fuelCalc() {
+  const f = R.filter(r => r.類別 === '加油' && Number(r.里程) > 0 && Number(r.公升) > 0)
+    .sort((a, b) => a.里程 - b.里程 || String(a.日期).localeCompare(String(b.日期)));
+  const seg = {}, list = []; let base = null, L = 0, C = 0;
+  f.forEach(r => {
+    if (base) { L += Number(r.公升); C += Number(r.費用) || 0; }
+    if (r.加滿 === '否') return;
+    if (base) {
+      const km = r.里程 - base.里程;
+      if (km > 0 && L > 0) { const o = { 日期: r.日期, km, L, econ: km / L, cost: C }; seg[r.ID] = o; list.push(o); }
+    }
+    base = r; L = 0; C = 0;
+  });
+  return { seg, list, f };
+}
+const fuelInfo = r => {
+  if (r.類別 !== '加油' || !Number(r.公升)) return '';
+  let t = ' · ' + Number(r.公升) + ' L';
+  if (Number(r.費用)) t += ' · $' + (r.費用 / r.公升).toFixed(1) + '/L';
+  const g = FS[r.ID];
+  return t + (g ? ' · ' + g.econ.toFixed(2) + ' km/L' : r.加滿 === '否' ? ' · 未加滿' : '');
+};
+function fuelBox() {
+  const { list, f } = fuelCalc();
+  if (!f.length) return '';
+  if (!list.length) return '<div class="box"><h3>油耗</h3><div class="mute">需要至少兩筆「加滿」的加油紀錄（都要填里程與公升），才能算出油耗。</div></div>';
+  const km = list.reduce((a, x) => a + x.km, 0), L = list.reduce((a, x) => a + x.L, 0), C = list.reduce((a, x) => a + x.cost, 0);
+  const es = list.map(x => x.econ), mx = Math.max(...es);
+  const tc = f.reduce((a, x) => a + (Number(x.費用) || 0), 0), tl = f.reduce((a, x) => a + Number(x.公升), 0);
+  const recent = list.slice(-8).map(x => `<div class="bar"><span>${esc(String(x.日期).slice(5))}</span><i style="width:${x.econ / mx * 60}%"></i><span>${x.econ.toFixed(1)}</span></div>`).join('');
+  return `<div class="box"><h3>油耗</h3><div>平均油耗：<b>${(km / L).toFixed(2)} km/L</b>（${(100 * L / km).toFixed(1)} L/100km）</div><div>最近一次：${es.at(-1).toFixed(2)} km/L</div><div>最佳 ${Math.max(...es).toFixed(2)}　最差 ${Math.min(...es).toFixed(2)} km/L</div><div>油資每公里：$${(C / km).toFixed(2)}</div><div>平均油價：$${tl ? (tc / tl).toFixed(1) : '—'}/L</div><h3 style="margin-top:14px">近期油耗（km/L）</h3>${recent}<div class="mute" style="margin-top:8px">以「加滿法」計算，共 ${list.length} 段。</div></div>`;
+}
 function bars(o) {
   const m = Math.max(...Object.values(o), 1);
   return Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, x]) => `<div class="bar"><span>${esc(k)}</span><i style="width:${x / m * 60}%"></i><span>$${n$(x)}</span></div>`).join('');
@@ -168,16 +204,14 @@ function stats(v) {
   const yr = {}, cat = {}; let tot = 0;
   R.forEach(r => { const c = Number(r.費用) || 0; tot += c; yr[String(r.日期).slice(0, 4)] = (yr[String(r.日期).slice(0, 4)] || 0) + c; cat[r.類別] = (cat[r.類別] || 0) + c; });
   const odo = R.map(r => Number(r.里程)).filter(Boolean), km = odo.length ? Math.max(...odo) - Math.min(...odo) : 0;
-  const fuel = R.filter(r => r.類別 === '加油' && r.里程 && r.公升).sort((a, b) => a.里程 - b.里程);
-  let eco = '—';
-  if (fuel.length > 1) eco = ((fuel.at(-1).里程 - fuel[0].里程) / fuel.slice(1).reduce((s, r) => s + Number(r.公升), 0)).toFixed(2) + ' km/L';
-  v.innerHTML = `<div class="box"><h3>總覽</h3><div>總花費：$${n$(tot)}</div><div>每公里成本：${km ? '$' + (tot / km).toFixed(2) : '—'}</div><div>平均油耗（以加滿計）：${eco}</div></div><div class="box"><h3>各年度花費</h3>${bars(yr)}</div><div class="box"><h3>各類別花費</h3>${bars(cat)}</div>`;
+  v.innerHTML = `<div class="box"><h3>總覽</h3><div>總花費：$${n$(tot)}</div><div>每公里成本：${km ? '$' + (tot / km).toFixed(2) : '—'}</div></div>${fuelBox()}<div class="box"><h3>各年度花費</h3>${bars(yr)}</div><div class="box"><h3>各類別花費</h3>${bars(cat)}</div>`;
 }
 
 function openRec(r) {
   const f = $('#fRec'), e = !!r;
   r = r || { 日期: new Date().toLocaleDateString('sv'), 類別: '保養', 里程: vehicle()?.目前里程 || '' };
   $('#cat').innerHTML = [...CATS, ...(r.類別 && !CATS.includes(r.類別) ? [r.類別] : [])].map(c => `<option>${esc(c)}</option>`).join('');
+  r = { ...r, 加滿: r.加滿 || '是' };
   fill(f, r);
   $('#tRec').textContent = e ? '編輯紀錄' : '新增紀錄';
   $('#delRec').style.display = e ? '' : 'none';
@@ -205,7 +239,9 @@ document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.close
 $('#fCfg').onsubmit = () => { cfg = Object.fromEntries(new FormData($('#fCfg'))); localStorage.setItem('vehicle-cfg', JSON.stringify(cfg)); loadAll(); };
 $('#fRec').onsubmit = guard(async e => {
   e.preventDefault();
-  await api('saveRecord', { v: cur, rec: Object.fromEntries(new FormData($('#fRec'))) });
+  const rec = Object.fromEntries(new FormData($('#fRec')));
+  if (rec.類別 !== '加油') { rec.公升 = ''; rec.加滿 = ''; }
+  await api('saveRecord', { v: cur, rec });
   $('#dRec').close(); toast('已儲存'); await loadAll();
 });
 $('#delRec').onclick = guard(async () => {
